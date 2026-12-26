@@ -22,3 +22,11 @@ Codex cloud は agent 実行中のネットワークが既定で遮断される�
 ```bash
 npx -y modern-web-guidance@latest list --categories
 ```
+
+## 検証
+
+変更後に該当するコマンドを実行し、結果を確認してから完了と報告する。
+
+- 型チェック: `pnpm run check`
+- テスト: `pnpm test`
+- ビルド: `pnpm run build`
