@@ -1,5 +1,16 @@
 # AGENTS.md
 
+## 検証コマンド
+
+変更後は次をすべて成功させてから完了とする（リポジトリ直下で実行）。
+
+```bash
+pnpm install --frozen-lockfile
+pnpm run check
+pnpm run test
+pnpm run build
+```
+
 ## Modern Web Guidance
 
 `webview/` の HTML / CSS / クライアント JS を書くときは、`modern-web-guidance` スキル（`.agents/skills/modern-web-guidance`、Claude Code は `.claude/skills/modern-web-guidance`）で現行の Web プラットフォーム API と実装パターンを検索する。色・書体などプロジェクトのデザイン上の決まりと食い違うときは、プロジェクトの決まりを優先する。
