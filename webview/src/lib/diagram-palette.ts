@@ -26,7 +26,7 @@ export interface DiagramPalette {
 }
 
 // SVG attributes need concrete colors, so the diagram keeps hex values that
-// mirror the CSS tokens in routes/layout.css (neutral base, indigo accent).
+// mirror the CSS tokens in app.css (neutral base, indigo accent).
 const LIGHT_PALETTE: DiagramPalette = {
 	canvasBg: '#f8f9fb',
 	canvasDot: '#dcdfe5',
