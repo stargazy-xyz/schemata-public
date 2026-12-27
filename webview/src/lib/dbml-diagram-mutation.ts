@@ -29,21 +29,6 @@ interface TextEdit extends TextRange {
 
 const PLAIN_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-export function cleanupDbml(text: string): string {
-	const lines = text.split('\n');
-	const cleaned: string[] = [];
-	for (const line of lines) {
-		if (line.trim() === '' && cleaned.length > 0 && cleaned[cleaned.length - 1].trim() === '') {
-			continue;
-		}
-		cleaned.push(line);
-	}
-	while (cleaned.length > 0 && cleaned[cleaned.length - 1].trim() === '') {
-		cleaned.pop();
-	}
-	return cleaned.join('\n') + '\n';
-}
-
 function parseDbml(dbml: string): Database | null {
 	try {
 		return new Parser().parse(dbml, 'dbmlv2');
@@ -82,6 +67,20 @@ function expandToWholeLines(text: string, range: TextRange): TextRange {
 		return range;
 	}
 	return { start: lineStart, end: newlineIndex === -1 ? lineEnd : lineEnd + 1 };
+}
+
+/** Removes whole lines and drops the blank lines that would otherwise double up at that place. */
+function removeLines(text: string, range: TextRange): string {
+	const before = text.slice(0, range.start);
+	let after = text.slice(range.end);
+	if (before === '' || /(?:^|\n)[ \t\r]*\n$/.test(before)) {
+		after = after.replace(/^(?:[ \t\r]*\n)+/, '');
+	}
+	return after === '' ? before.replace(/\n(?:[ \t\r]*\n)+$/, '\n') : before + after;
+}
+
+function isWholeLines(text: string, { start, end }: TextRange): boolean {
+	return (start === 0 || text[start - 1] === '\n') && (end === text.length || text[end - 1] === '\n');
 }
 
 /** Returns the index just past the string literal that starts at `index`. */
@@ -240,7 +239,10 @@ function applyEdits(text: string, edits: TextEdit[]): string | null {
 
 	let result = text;
 	for (const edit of merged.reverse()) {
-		result = result.slice(0, edit.start) + edit.replacement + result.slice(edit.end);
+		result =
+			edit.replacement === '' && isWholeLines(text, edit)
+				? removeLines(result, edit)
+				: result.slice(0, edit.start) + edit.replacement + result.slice(edit.end);
 	}
 	return result;
 }
@@ -251,12 +253,58 @@ interface RemovedElements {
 	refs: Ref[];
 }
 
+/** Serializes model data without the ids that shift when an earlier element is removed. */
+function withoutIds(value: unknown): string {
+	const ids = new Set(['id', 'tableId', 'recordIds', 'checkIds', 'injectedPartialId', 'token']);
+	return JSON.stringify(value ?? null, (key, entry) => (ids.has(key) ? undefined : entry));
+}
+
+function describeChecks(checks: { name?: string; expression: string }[] | undefined) {
+	return (checks ?? []).map((check) => [check.name ?? null, check.expression]);
+}
+
+/** `tablePartials` is missing from the `Database` type declaration. */
+interface TablePartial {
+	name: string;
+	note?: unknown;
+	headerColor?: string;
+	fields: { name: string; type: unknown; note?: unknown }[];
+}
+
+/** Describes the elements of a schema model that the diagram never edits. */
+function describeOtherElements(database: Database, removed: RemovedElements): string[] {
+	const { notes, records, schemas } = database.export();
+	const lines = [
+		withoutIds(['project', database.name, database.note, database.databaseType]),
+		withoutIds(['notes', notes]),
+		withoutIds(['records', records])
+	];
+	for (const partial of (database as unknown as { tablePartials: TablePartial[] }).tablePartials) {
+		const fields = partial.fields.map((field) => [field.name, field.type, field.note]);
+		lines.push(
+			withoutIds(['partial', partial.name, partial.note, partial.headerColor, fields])
+		);
+	}
+	for (const schema of schemas) {
+		for (const item of schema.enums) lines.push(withoutIds(['enum', schema.name, item]));
+		for (const group of schema.tableGroups) {
+			const tables = group.tables.filter(
+				(entry) =>
+					entry.tableName !== removed.table?.name ||
+					entry.schemaName !== removed.table?.schema.name
+			);
+			lines.push(withoutIds(['group', schema.name, { ...group, tables }]));
+		}
+	}
+	return lines;
+}
+
 /**
- * Describes the tables, fields and Refs of a schema model as sorted lines, leaving out the
- * removed elements. Two models with equal descriptions differ only in formatting.
+ * Describes a schema model as sorted lines, leaving out the removed elements. Two models with
+ * equal descriptions differ only in formatting.
  */
 function describeModel(database: Database, removed: RemovedElements = { refs: [] }): string {
-	const lines: string[] = [];
+	const lines = describeOtherElements(database, removed);
 	for (const schema of database.schemas) {
 		for (const table of schema.tables) {
 			if (table === removed.table) continue;
@@ -269,7 +317,16 @@ function describeModel(database: Database, removed: RemovedElements = { refs: []
 				index.columns.map((column) => [column.type, column.value])
 			]);
 			lines.push(
-				JSON.stringify(['table', schema.name, table.name, table.alias, table.note, indexes])
+				withoutIds([
+					'table',
+					schema.name,
+					table.name,
+					table.alias,
+					table.note,
+					table.headerColor,
+					describeChecks(table.checks),
+					indexes
+				])
 			);
 			for (const field of table.fields) {
 				if (field === removed.field) continue;
@@ -285,7 +342,8 @@ function describeModel(database: Database, removed: RemovedElements = { refs: []
 						field.not_null ?? null,
 						field.increment ?? null,
 						field.dbdefault ?? null,
-						field.note ?? null
+						field.note ?? null,
+						describeChecks(field.checks)
 					])
 				);
 			}
@@ -314,9 +372,8 @@ function applyValidatedEdits(
 	const edited = edits && applyEdits(dbml, edits);
 	if (edited === null) return null;
 
-	const cleaned = cleanupDbml(edited);
-	const database = parseDbml(cleaned);
-	return database && describeModel(database) === expectedModel ? cleaned : null;
+	const database = parseDbml(edited);
+	return database && describeModel(database) === expectedModel ? edited : null;
 }
 
 function removalOf(range: TextRange): TextEdit {
@@ -334,6 +391,42 @@ function endpointMatches(ref: Ref, index: number, target: FieldTarget): boolean 
 			field.table.name === target.table &&
 			field.table.schema.name === target.schema
 	);
+}
+
+const GROUP_TOKEN =
+	/(\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/)|('''[\s\S]*?'''|'(?:\\.|[^'\\])*')|((?:"[^"]*"|[\p{L}\p{N}_]+)(?:\.(?:"[^"]*"|[\p{L}\p{N}_]+))*)|([\s\S])/gu;
+
+/** Returns the ranges of the TableGroup entries that name the table. */
+function groupEntryRanges(text: string, database: Database, table: Table): TextRange[] {
+	const names = [
+		[table.schema.name, table.name],
+		...(table.schema.name === DEFAULT_SCHEMA_NAME ? [[table.name]] : []),
+		...(table.alias ? [[table.alias]] : [])
+	].map((parts) => JSON.stringify(parts));
+
+	return database.schemas
+		.flatMap((schema) => schema.tableGroups)
+		.filter((group) => group.tables.includes(table))
+		.flatMap((group) => {
+			const { start, end } = tokenRange(group);
+			const ranges: TextRange[] = [];
+			let inBody = false;
+			// Depth of `[...]` settings and `Note { }` blocks inside the group body.
+			let depth = 0;
+			for (const match of text.slice(start, end).matchAll(GROUP_TOKEN)) {
+				const [token, , , identifier, symbol] = match;
+				if (symbol === '{' && !inBody && depth === 0) inBody = true;
+				else if (symbol === '[' || symbol === '{') depth++;
+				else if (symbol === ']' || symbol === '}') depth--;
+				else if (identifier && inBody && depth === 0) {
+					const parts = identifier.match(/"[^"]*"|[^.]+/g)!.map((part) => part.replace(/"/g, ''));
+					if (names.includes(JSON.stringify(parts))) {
+						ranges.push({ start: start + match.index, end: start + match.index + token.length });
+					}
+				}
+			}
+			return ranges;
+		});
 }
 
 /**
@@ -378,10 +471,12 @@ export function removeTableFromDbml(dbml: string, target: TableTarget): string |
 	const refEdits = refRemovalEdits(dbml, refs, database);
 	if (!refEdits) return null;
 
-	const tableEdit = removalOf(expandToWholeLines(dbml, tokenRange(table)));
+	const tableEdits = [tokenRange(table), ...groupEntryRanges(dbml, database, table)].map(
+		(range) => removalOf(expandToWholeLines(dbml, range))
+	);
 	return applyValidatedEdits(
 		dbml,
-		[tableEdit, ...refEdits],
+		[...tableEdits, ...refEdits],
 		describeModel(database, { table, refs })
 	);
 }
