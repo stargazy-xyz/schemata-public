@@ -48,6 +48,11 @@ const COLORS = [
 	'#8e44ad'
 ];
 
+/** Identifies a table. Tables in different schemas may share a name. */
+export function tableKey(schema: string, name: string): string {
+	return JSON.stringify([schema, name]);
+}
+
 export function parseDbmlDiagram(dbml: string, tablePositions: TablePositions): ParsedDiagram {
 	try {
 		const parser = new Parser();
@@ -89,10 +94,10 @@ export function parseDbmlDiagram(dbml: string, tablePositions: TablePositions): 
 				const [fromEndpoint, toEndpoint] = ref.endpoints;
 				refs.push({
 					fromSchema: fromEndpoint.fields[0]?.table.schema.name ?? schema.name,
-					fromTable: ref.endpoints[0].tableName,
+					fromTable: fromEndpoint.fields[0]?.table.name ?? fromEndpoint.tableName,
 					fromField: ref.endpoints[0].fieldNames[0],
 					toSchema: toEndpoint.fields[0]?.table.schema.name ?? schema.name,
-					toTable: ref.endpoints[1].tableName,
+					toTable: toEndpoint.fields[0]?.table.name ?? toEndpoint.tableName,
 					toField: ref.endpoints[1].fieldNames[0],
 					fromRelation: ref.endpoints[0].relation,
 					toRelation: ref.endpoints[1].relation
@@ -105,7 +110,7 @@ export function parseDbmlDiagram(dbml: string, tablePositions: TablePositions): 
 				name: table.name,
 				note: table.note,
 				fieldCount: table.fields.length,
-				position: tablePositions[table.name]
+				position: tablePositions[tableKey(table.schema, table.name)]
 			}))
 		);
 
