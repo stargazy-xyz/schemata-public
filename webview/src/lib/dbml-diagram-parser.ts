@@ -149,7 +149,21 @@ export function keepLastValidDiagram(
 	};
 }
 
+interface Diagnostics {
+	diags?: { message: string; location?: { start: { line: number } } }[];
+}
+
+/** `@dbml/core` throws an object with `diags` that is not an `Error` and has no `message`. */
+function getFirstDiagnosticMessage(error: unknown): string | null {
+	const diag = (error as Diagnostics | null)?.diags?.[0];
+	if (!diag) return null;
+	return diag.location ? `Line ${diag.location.start.line}: ${diag.message}` : diag.message;
+}
+
 function getParseErrorMessage(error: unknown): string {
+	const diagnostic = getFirstDiagnosticMessage(error);
+	if (diagnostic) return diagnostic;
+
 	if (error instanceof Error) {
 		return error.message;
 	}
