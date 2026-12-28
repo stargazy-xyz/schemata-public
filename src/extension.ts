@@ -2,9 +2,8 @@ import { randomBytes } from 'node:crypto';
 
 import * as vscode from 'vscode';
 
+import { messages, resolveLocale } from './messages';
 import { diffText } from './text-diff';
-
-type Locale = 'ja' | 'en' | 'es';
 
 const DBML_LANGUAGE_ID = 'dbml';
 const panels = new Map<string, vscode.WebviewPanel>();
@@ -20,11 +19,6 @@ export function deactivate() {
 	panels.clear();
 }
 
-function resolveLocale(language: string): Locale {
-	const base = language.toLowerCase().split('-')[0];
-	return base === 'ja' || base === 'es' ? base : 'en';
-}
-
 function isDbml(document: vscode.TextDocument): boolean {
 	return (
 		document.languageId === DBML_LANGUAGE_ID || document.fileName.toLowerCase().endsWith('.dbml')
@@ -34,7 +28,7 @@ function isDbml(document: vscode.TextDocument): boolean {
 function openPreview(context: vscode.ExtensionContext) {
 	const document = vscode.window.activeTextEditor?.document;
 	if (!document || !isDbml(document)) {
-		void vscode.window.showWarningMessage('DBML ファイルを開いてからプレビューを実行してください。');
+		void vscode.window.showWarningMessage(messages[resolveLocale(vscode.env.language)].openDbmlFirst);
 		return;
 	}
 
@@ -96,7 +90,7 @@ async function applyEdit(document: vscode.TextDocument, next: string) {
 		change.replacement
 	);
 	if (!(await vscode.workspace.applyEdit(edit))) {
-		void vscode.window.showErrorMessage('DBML ファイルへの変更を適用できませんでした。');
+		void vscode.window.showErrorMessage(messages[resolveLocale(vscode.env.language)].applyFailed);
 	}
 }
 

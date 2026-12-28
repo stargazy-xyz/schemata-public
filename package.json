@@ -43,7 +43,7 @@
     "commands": [
       {
         "command": "schemata.openPreview",
-        "title": "Schemata: プレビューを横に開く",
+        "title": "%schemata.openPreview.title%",
         "icon": "$(open-preview)"
       }
     ],
