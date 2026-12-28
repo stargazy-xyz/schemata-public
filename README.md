@@ -6,7 +6,7 @@ DBML Studio は、DBML を編集して ER 図をプレビューできるデス�
 
 ## ダウンロード
 
-[最新のリリース](https://github.com/stargazy-xyz/schemata-public/releases/latest)から、お使いの OS 向けのファイルを取得してください。
+現在、公開中のリリースはありません。公開後は [Releases](https://github.com/stargazy-xyz/schemata-public/releases) から、お使いの OS 向けのファイルを取得できます。
 
 | OS | ファイル |
 |---|---|

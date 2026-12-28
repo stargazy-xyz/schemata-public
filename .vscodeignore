@@ -1,4 +1,5 @@
 **
+!LICENSE
 !dist/extension.js
 !media/**
 !language-configuration.json

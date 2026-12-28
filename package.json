@@ -8,7 +8,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/lv-kit/schemata-public.git"
+    "url": "https://github.com/stargazy-xyz/schemata-public.git"
   },
   "engines": {
     "vscode": "^1.90.0"
