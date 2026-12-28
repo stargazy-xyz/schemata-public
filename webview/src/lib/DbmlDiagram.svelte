@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { messages, type Locale } from './i18n';
-	import { HEADER_HEIGHT, ROW_HEIGHT } from './dbml-diagram-layout';
+	import { HEADER_HEIGHT, NOTE_WRAP_THRESHOLD, ROW_HEIGHT } from './dbml-diagram-layout';
+	import { fitColumns, truncateToUnits, wrapToUnits } from './dbml-diagram-text';
 	import {
 		keepLastValidDiagram,
 		parseDbmlDiagram,
@@ -40,6 +41,13 @@
 	}
 
 	const TOOLTIP_WIDTH = 240;
+	// Widths in text units (see dbml-diagram-text).
+	const TOOLTIP_NOTE_UNITS = 26;
+	const TOOLTIP_FIELD_UNITS = 20;
+	const TOOLTIP_TYPE_UNITS = 16;
+	const TABLE_NAME_UNITS = 26;
+	const FIELD_ROW_UNITS = 28;
+	const PK_FIELD_ROW_UNITS = 25;
 	const TOOLTIP_COLORS = {
 		shadow: 'rgba(15,23,42,0.18)',
 		body: '#0f172a',
@@ -90,31 +98,6 @@
 		const fieldIndex = table.fields.findIndex((f) => f.name === fieldName);
 		if (fieldIndex === -1) return table.y + HEADER_HEIGHT;
 		return table.y + HEADER_HEIGHT + fieldIndex * ROW_HEIGHT + ROW_HEIGHT / 2;
-	}
-
-	function truncateText(text: string, maxChars: number): string {
-		const chars = Array.from(text);
-		if (chars.length <= maxChars) return text;
-		if (maxChars <= 1) return '\u2026';
-		return `${chars.slice(0, maxChars - 1).join('')}\u2026`;
-	}
-
-	// Split note text into up to two lines and truncate the final line with an ellipsis.
-	function splitTooltipNote(note: string, maxCharsPerLine = 26, maxLines = 2): string[] {
-		const chars = Array.from(note.trim());
-		if (chars.length === 0) return [''];
-
-		const lines: string[] = [];
-		for (let i = 0; i < chars.length && lines.length < maxLines; i += maxCharsPerLine) {
-			const lineChars = chars.slice(i, i + maxCharsPerLine);
-			if (lines.length === maxLines - 1 && i + maxCharsPerLine < chars.length) {
-				lines.push(`${lineChars.slice(0, Math.max(lineChars.length - 1, 1)).join('')}\u2026`);
-				return lines;
-			}
-			lines.push(lineChars.join(''));
-		}
-
-		return lines;
 	}
 
 	function computeRefPath(ref: DiagramRef): string | null {
@@ -239,7 +222,7 @@
 	});
 
 	// Use window-level keydown (capture phase) so we intercept Delete/Backspace
-	// before CodeMirror processes it when a diagram selection is active
+	// before anything else handles it when a diagram selection is active
 	$effect(() => {
 		const onKeyDown = (e: KeyboardEvent) => handleKeyDown(e);
 		window.addEventListener('keydown', onKeyDown, true);
@@ -758,7 +741,11 @@
 							fill={colors.tableHeaderBg}
 							style="cursor: grab"
 							onmousedown={(e) => handleTableHeaderMouseDown(e, key)}
-						/>
+						>
+							{#if truncateToUnits(table.name, TABLE_NAME_UNITS) !== table.name}
+								<title>{table.name}</title>
+							{/if}
+						</rect>
 						<rect
 							x={table.x}
 							y={table.y}
@@ -787,12 +774,17 @@
 						dominant-baseline="middle"
 						style="pointer-events: none"
 					>
-						{table.name}
+						{truncateToUnits(table.name, TABLE_NAME_UNITS)}
 					</text>
 
 					<!-- Fields -->
 					{#each table.fields as field, i}
 						{@const fy = table.y + HEADER_HEIGHT + i * ROW_HEIGHT}
+						{@const [fieldLabel, typeLabel] = fitColumns(
+							field.name,
+							field.type,
+							field.pk ? PK_FIELD_ROW_UNITS : FIELD_ROW_UNITS
+						)}
 						{@const isHovered =
 							hoveredField?.table === key && hoveredField?.field === field.name}
 						{@const isConnectSource =
@@ -821,7 +813,11 @@
 							onmousedown={(e) => handleFieldMouseDown(e, key, field.name)}
 							onmouseenter={() => handleFieldMouseEnter(key, field.name)}
 							onmouseleave={handleFieldMouseLeave}
-						/>
+						>
+							{#if fieldLabel !== field.name || typeLabel !== field.type}
+								<title>{field.name}: {field.type}</title>
+							{/if}
+						</rect>
 
 						<!-- Selected field border indicator -->
 						{#if isFieldSelected}
@@ -907,7 +903,7 @@
 								dominant-baseline="middle"
 								style="pointer-events: none"
 							>
-								{field.name}
+								{fieldLabel}
 							</text>
 						{:else}
 							<text
@@ -918,7 +914,7 @@
 								dominant-baseline="middle"
 								style="pointer-events: none"
 							>
-								{field.name}
+								{fieldLabel}
 							</text>
 						{/if}
 
@@ -932,7 +928,7 @@
 							dominant-baseline="middle"
 							style="pointer-events: none"
 						>
-							{field.type}
+							{typeLabel}
 						</text>
 
 						<!-- Note indicator dot for fields with notes -->
@@ -953,13 +949,7 @@
 					{@const noteX = table.x}
 					{@const noteY = table.y + table.height + 8}
 					{@const noteWidth = table.width}
-					{@const noteLines =
-						table.note.length > 30
-							? [
-									table.note.slice(0, 30),
-									table.note.slice(30, 60) + (table.note.length > 60 ? '\u2026' : '')
-								]
-							: [table.note]}
+					{@const noteLines = wrapToUnits(table.note, NOTE_WRAP_THRESHOLD, 2)}
 					{@const noteHeight = 28 + noteLines.length * 16}
 					<g style="pointer-events: none">
 						<!-- Sticky note shadow -->
@@ -1020,7 +1010,7 @@
 
 			<!-- Field note tooltip on hover -->
 			{#if noteTooltip}
-				{@const noteLines = splitTooltipNote(noteTooltip.note)}
+				{@const noteLines = wrapToUnits(noteTooltip.note.trim(), TOOLTIP_NOTE_UNITS, 2)}
 				{@const ttWidth = TOOLTIP_WIDTH}
 				{@const ttHeight = 30 + noteLines.length * 16}
 				{@const ttTop = noteTooltip.y - ttHeight / 2}
@@ -1068,7 +1058,7 @@
 						font-weight="600"
 						dominant-baseline="middle"
 					>
-						{truncateText(noteTooltip.field, 20)}
+						{truncateToUnits(noteTooltip.field, TOOLTIP_FIELD_UNITS)}
 					</text>
 					<text
 						data-testid="note-tooltip-type"
@@ -1080,7 +1070,7 @@
 						text-anchor="end"
 						dominant-baseline="middle"
 					>
-						{truncateText(noteTooltip.fieldType, 16)}
+						{truncateToUnits(noteTooltip.fieldType, TOOLTIP_TYPE_UNITS)}
 					</text>
 					{#each noteLines as line, index}
 						<text

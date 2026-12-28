@@ -1,3 +1,5 @@
+import { textUnits } from './dbml-diagram-text';
+
 export const TABLE_WIDTH = 220;
 export const HEADER_HEIGHT = 32;
 export const ROW_HEIGHT = 26;
@@ -32,7 +34,7 @@ function getTableHeight(fieldCount: number): number {
 
 function getTableNoteHeight(note: string): number {
 	if (note.length === 0) return 0;
-	const lineCount = note.length > NOTE_WRAP_THRESHOLD ? 2 : 1;
+	const lineCount = textUnits(note) > NOTE_WRAP_THRESHOLD ? 2 : 1;
 	return NOTE_SPACING_TOP + NOTE_HEADER_HEIGHT + lineCount * NOTE_LINE_HEIGHT;
 }
 
